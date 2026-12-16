@@ -29,8 +29,10 @@ def evaluate_all_metrics(model, data_loader, device, threshold=0.5, verbose=True
     model.eval()
     model.to(device)
     counts = defaultdict(lambda: torch.zeros(3, dtype=torch.float64))  # TP, FP, FN per volume
-    hausdorff_distance = HausdorffDistanceMetric()
-    meanIoU = MeanIoU()
+    #hausdorff_distance = HausdorffDistanceMetric(
+    #include_background=True,
+    #percentile=95)
+    meanIoU = MeanIoU(include_background=True)
     with torch.no_grad():
         for batch in data_loader:
             inputs, labels = batch["image"].to(device), batch["label"].to(device)
@@ -42,12 +44,15 @@ def evaluate_all_metrics(model, data_loader, device, threshold=0.5, verbose=True
             for v, t, p, n in zip(batch["volume"].tolist(), tp.cpu(), fp.cpu(), fn.cpu()):
                 counts[v] += torch.stack([t, p, n]).double()
 
-            outputs = F.one_hot(model(inputs).argmax(dim=1), num_classes=3).permute(0, 3, 1, 2)
-            labels = F.one_hot(labels.long().squeeze(1), num_classes=3).permute(0, 3, 1, 2)
-            hausdorff_distance(outputs, labels)
-            meanIoU(outputs, labels)
+            outputs = preds.float()
+            targets = labels.float()
 
-    hd_val = hausdorff_distance.aggregate().item()
+            # Mean IoU
+            meanIoU(outputs, targets)
+            # Hausdorff Distance
+            #hausdorff_distance(outputs, targets)
+
+    #hd_val = hausdorff_distance.aggregate().item()
     mean_IoU_val = meanIoU.aggregate().item()
 
 
@@ -57,11 +62,11 @@ def evaluate_all_metrics(model, data_loader, device, threshold=0.5, verbose=True
             dice_per_volume.append((2 * tp / (2 * tp + fp + fn)).item())
     dice = sum(dice_per_volume) / len(dice_per_volume) if dice_per_volume else float("nan")
     if verbose:
-        print(f"Mean Dice per volume: {dice:.4f} ({len(dice_per_volume)} volumes), Haussdorf Distance: {hd_val}, Mean IoU: {mean_IoU_val}")
+        print(f"Mean Dice per volume: {dice:.4f} ({len(dice_per_volume)} volumes), Mean IoU: {mean_IoU_val}")
 
     
     
 
 
-    return {"dice": dice, "dice_per_volume": dice_per_volume, "hausdorff_distance": hd_val, "mean_IoU": mean_IoU_val}
+    return {"dice": dice, "dice_per_volume": dice_per_volume, "mean_IoU": mean_IoU_val}
 
